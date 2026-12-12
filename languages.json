@@ -1,0 +1,23 @@
+{
+  "bash": {"file": "main.sh", "check": ["bash", "-n", "{file}"], "sample": "echo hi\n", "also": ["sh", "shell"]},
+  "c": {"file": "main.c", "check": ["gcc", "-fsyntax-only", "{file}"], "sample": "int main(void){return 0;}\n"},
+  "c++": {"file": "main.cpp", "check": ["g++", "-fsyntax-only", "{file}"], "sample": "#include <vector>\nint main(){std::vector<int> v;}\n", "also": ["cpp"]},
+  "cobol": {"file": "main.cob", "check": ["cobc", "-fsyntax-only", "-free", "{file}"], "sample": "IDENTIFICATION DIVISION.\nPROGRAM-ID. MAIN.\nPROCEDURE DIVISION.\n    STOP RUN.\n"},
+  "fortran": {"file": "main.f90", "check": ["gfortran", "-fsyntax-only", "{file}"], "sample": "program a\nend program a\n"},
+  "go": {"file": "main.go", "check": ["gofmt", "-e", "{file}"], "sample": "package main\n\nfunc main() {}\n", "also": ["golang"]},
+  "java": {"file": "Main.java", "check": ["javac", "-proc:none", "-d", ".", "{file}"], "sample": "class Main {}\n"},
+  "javascript": {"file": "main.mjs", "check": ["node", "--check", "{file}"], "sample": "export const a = 1;\n", "also": ["js"]},
+  "json": {"file": "main.json", "check": ["python3", "-I", "-m", "json.tool", "{file}"], "sample": "{}\n"},
+  "lua": {"file": "main.lua", "check": ["luac", "-p", "{file}"], "sample": "local a = 1\n"},
+  "php": {"file": "main.php", "check": ["php", "-l", "{file}"], "sample": "<?php echo 1;\n"},
+  "python": {"file": "main.py", "check": ["python3", "-I", "-m", "py_compile", "{file}"], "sample": "print(1)\n", "also": ["py", "python3"]},
+  "r": {"file": "main.R", "check": ["Rscript", "--vanilla", "-e", "invisible(parse('{file}'))"], "sample": "x <- 1\n"},
+  "ruby": {"file": "main.rb", "check": ["ruby", "-c", "{file}"], "sample": "puts 1\n", "also": ["rb"]},
+  "rust": {"file": "main.rs", "check": ["rustc", "--edition", "2021", "--emit=metadata", "{file}"], "sample": "fn main() {}\n", "also": ["rs"]},
+  "solidity": {"file": "Main.sol", "check": ["solc", "--stop-after", "parsing", "{file}"], "sample": "pragma solidity ^0.8.0;\ncontract A {}\n", "also": ["sol"]},
+  "swift": {"file": "main.swift", "check": ["swiftc", "-parse", "{file}"], "sample": "let a = 1\n"},
+  "typescript": {"file": "main.ts", "check": ["tsc", "--noEmit", "--skipLibCheck", "{file}"], "sample": "const a: number = 1;\n", "also": ["ts"]},
+  "verilog": {"file": "main.v", "check": ["iverilog", "-t", "null", "{file}"], "sample": "module a; endmodule\n"},
+  "vhdl": {"file": "main.vhd", "check": ["ghdl", "-s", "{file}"], "sample": "entity a is\nend entity;\n"},
+  "zig": {"file": "main.zig", "check": ["zig", "ast-check", "{file}"], "sample": "pub fn main() void {}\n"}
+}

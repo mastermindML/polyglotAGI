@@ -1,0 +1,8 @@
+.env
+__pycache__/
+w3/
+config/
+memory/
+context/
+polyglot-agi/
+.venv/

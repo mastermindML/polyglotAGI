@@ -1,19 +1,7 @@
-def merge_languages(framework1_code, framework2_code):
-    """
-    Merges code from two different languages/frameworks.
+"""Bring code from two languages or frameworks together in one program."""
+from algorithm_generation import write_code
 
-    Args:
-        framework1_code (str): Code from the first language/framework.
-        framework2_code (str): Code from the second language/framework.
 
-    Returns:
-        str: Merged code combining both languages/frameworks.
-    """
-    merged_code = f"{framework1_code}\\n\\n# Integration\\n\\n{framework2_code}"
-    return merged_code
-
-# Example usage
-framework1_code = "import numpy as np\\narray = np.array([1, 2, 3])"
-framework2_code = "import tensorflow as tf\\ntensor = tf.convert_to_tensor([1, 2, 3])"
-merged_code = merge_languages(framework1_code, framework2_code)
-print(merged_code)
+def merge_languages(code1, code2, language, skill=None):
+    """One program in `language` that does what both pieces do, as a Result."""
+    return write_code(f"One program that does what both of these do.\n\nFirst:\n{code1}\n\nSecond:\n{code2}", language, skill)
