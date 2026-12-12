@@ -1,12 +1,12 @@
 ---
 name: corporate
-description: Business systems: ERP, accounting, payroll, reporting, office automation.
+description: Business systems for ERP, accounting, payroll, reporting, office automation.
 languages: COBOL, Java, C#, Visual Basic .NET, VBA, SQL, PL/SQL, T-SQL, ABAP, Apex, RPG, PowerShell
 ---
 
 # Corporate and enterprise
 
-Business systems: ERP, accounting, payroll, reporting, office automation.
+Business systems for ERP, accounting, payroll, reporting, office automation.
 
 | Area | Languages | Used for |
 |---|---|---|
