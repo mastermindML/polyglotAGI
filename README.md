@@ -17,17 +17,28 @@ python3 main.py write Rust "Read a CSV file and print the sum of each column"
 
 | Command | What it does |
 |---|---|
-| `write LANGUAGE TASK` | Writes a program. `-o FILE` saves it, `--refine` sharpens the task first, `--skill NAME` follows an industry's rules. |
+| `write LANGUAGE TASK` | Writes a program. `-o FILE` saves it, `--refine` sharpens the task first, `--skill NAME` follows an industry's rules, `--target PLATFORM` says where it must run. |
+| `agent GOAL --out FOLDER` | Hands a whole goal to the agent, which writes a small project |
 | `merge LANGUAGE FILE FILE` | Writes one program that does what both files do, in the language you name |
 | `explain LANGUAGE FILE` | Explains the syntax of a file |
 | `solve FIELD PROBLEM` | Plans a larger problem before any code |
 | `learn URL...` | Summarizes web pages into `w3/` |
 | `languages` | Lists the languages this machine can check |
+| `environments` | Lists programming environments and combinations, with what this machine has |
+| `tool`, `tools`, `mcp` | Offer all of this to other programs and agents |
 | `skills [NAME]` | Lists the industry skills, or shows one |
 
 ## Skills by industry
 
 Languages are grouped by the industry that uses them: [corporate](docs/skills/corporate.md), [finance](docs/skills/finance.md), [blockchain](docs/skills/blockchain.md), [embedded](docs/skills/embedded.md), [science](docs/skills/science.md), [data](docs/skills/data.md), [web](docs/skills/web.md), [mobile](docs/skills/mobile.md), [games](docs/skills/games.md), [systems](docs/skills/systems.md), [public sector](docs/skills/public-sector.md) and [logic](docs/skills/logic.md). See [docs/SKILLS.md](docs/SKILLS.md).
+
+## Environments, everywhere first
+
+polyglotAGI knows about 50 programming environments and over 20 combinations, and sees which ones your machine has. Unless you name a target, it writes for every platform and for people everywhere: open standards, UTF-8, UTC times, text that can be translated. See [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md).
+
+## Tool, agent, agent.tool
+
+Call one step as a **tool**, give a whole goal to the **agent**, or let another agent use it as **agent.tool**, over MCP, from your own program or inside mindX. See [docs/AGENT.md](docs/AGENT.md).
 
 ## What "checked" means
 

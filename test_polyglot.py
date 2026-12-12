@@ -6,12 +6,18 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+import sys
+import tempfile
 from unittest import mock
 
 import algorithm_generation as gen
+import environments
 import language_proficiency as lang
 import model
+import mcp_server
 import skills
+import tool
+from agent import PolyglotAgent
 from knowledge_integration import page_text
 from main import main
 
@@ -52,19 +58,19 @@ class Tests(unittest.TestCase):
         self.assertTrue(lang.check("import sys\nsys.exit(3)\n", "Python")[0])
 
     def test_unknown_language_is_written_but_called_unchecked(self):
-        with mock.patch.object(gen, "ask", return_value="```\n+++.\n```"):
+        with mock.patch.object(model, "ask", return_value="```\n+++.\n```"):
             r = gen.write_code("print", "Brainfuck")
         self.assertEqual((r.code, r.checked, r.attempts), ("+++.\n", None, 1))
 
     def test_rejected_code_goes_back_with_the_reason(self):
-        with mock.patch.object(gen, "ask", side_effect=["```\ndef f(:\n```", "```\n# TODO\n```", "```\nx = 1\n```"]) as ask:
+        with mock.patch.object(model, "ask", side_effect=["```\ndef f(:\n```", "```\n# TODO\n```", "```\nx = 1\n```"]) as ask:
             r = gen.write_code("x", "python")
         self.assertEqual((r.code, r.checked, r.attempts), ("x = 1\n", True, 3))
         self.assertIn("SyntaxError", ask.call_args_list[1].args[0])
         self.assertIn("unfinished", ask.call_args_list[2].args[0])
 
     def test_failure_is_reported_as_failure(self):
-        with mock.patch.object(gen, "ask", return_value="def f(:"), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+        with mock.patch.object(model, "ask", return_value="def f(:"), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
             self.assertEqual(main(["write", "python", "x"]), 1)
         self.assertIn("Still rejected after 3 attempts", err.getvalue())
 
@@ -80,7 +86,7 @@ class Tests(unittest.TestCase):
                 self.assertIn(language, table, f"{name} does not say what {language} is for")
 
     def test_the_skill_reaches_the_model(self):
-        with mock.patch.object(gen, "ask", return_value="x = 1") as ask:
+        with mock.patch.object(model, "ask", return_value="x = 1") as ask:
             gen.write_code("x", "python", "corporate")
         self.assertIn("never binary floating point", ask.call_args.args[1])
         with self.assertRaises(ValueError):
@@ -105,6 +111,126 @@ class Tests(unittest.TestCase):
                     model.ask("q")
         with mock.patch.dict(os.environ, {"POLYGLOT_MODEL": ""}), self.assertRaises(model.ModelError):
             model.ask("q")
+
+    def test_environment_data_is_complete_and_the_page_is_current(self):
+        for c in environments.COMBINATIONS.values():
+            for name in c["environments"]:
+                self.assertIn(name, environments.ENVIRONMENTS)
+        self.assertEqual(Path("docs/ENVIRONMENTS.md").read_text(encoding="utf-8"), environments.page())
+
+    def test_the_widest_reach_comes_first_and_platforms_are_respected(self):
+        with mock.patch.object(environments.platform, "system", return_value="Linux"):
+            swift = environments.find("Swift")["environments"]
+            self.assertEqual([(e["name"], e["state"]) for e in swift], [("Xcode", "needs macos")])
+        found = [len(e["runs_on"]) for e in environments.find()["environments"]]
+        self.assertEqual(found, sorted(found, reverse=True))
+        self.assertTrue(all("ios" in e["runs_on"] for e in environments.find(target="ios")["environments"]))
+
+    def test_code_is_universal_and_global_unless_a_platform_is_named(self):
+        with mock.patch.object(model, "ask", return_value="x = 1") as ask:
+            gen.write_code("x", "python")
+            gen.write_code("x", "python", target="windows")
+        first, second = (c.args[1] for c in ask.call_args_list)
+        self.assertIn("every platform", first)
+        self.assertIn("Write for windows", second)
+        self.assertTrue("UTF-8" in first and "UTF-8" in second)
+
+    # ── the agent ──
+    PLAN = json.dumps({"assumptions": ["a"], "done_when": ["b"], "files": [
+        {"path": "lib.h", "language": "C", "purpose": "declares two"}, {"path": "src/main.c", "language": "C", "purpose": "uses it"}]})
+    H, C = "```c\nint two(void);\n```", "```c\n#include \"../lib.h\"\nint main(void){return two();}\n```"
+    FINE = json.dumps({"problems": []})
+
+    def agent(self, *answers, **kw):
+        with mock.patch.object(model, "ask", side_effect=answers) as self.asked:
+            return PolyglotAgent(**kw).run("goal")
+
+    def test_agent_checks_files_among_each_other(self):
+        r = self.agent(self.PLAN, self.H, self.C, self.FINE)
+        self.assertTrue(r["finished"], r)
+        self.assertEqual((sorted(r["files"]), r["model_calls"], r["code_was_run"]), (["lib.h", "src/main.c"], 4, False))
+        self.assertEqual(set(r["bdi"]), {"belief", "desire", "intention"})
+
+    def test_agent_repairs_once_and_reports_what_is_left(self):
+        fault = json.dumps({"problems": [{"path": "lib.h", "problem": "wrong"}, {"path": "../x", "problem": "ignored"}]})
+        r = self.agent(self.PLAN, self.H, self.C, fault, "```c\nint two(void); /* v2 */\n```", fault)
+        self.assertIn("v2", r["files"]["lib.h"])
+        self.assertEqual((r["finished"], [p["path"] for p in r["open_problems"]]), (False, ["lib.h"]))
+
+    def test_a_broken_repair_does_not_replace_a_better_file(self):
+        fault = json.dumps({"problems": [{"path": "lib.h", "problem": "wrong"}]})
+        r = self.agent(self.PLAN, self.H, self.C, fault, "int (", "int (", "int (", self.FINE)
+        self.assertEqual(r["files"]["lib.h"], "int two(void);\n")
+
+    def test_agent_refuses_paths_that_leave_its_folder(self):
+        for path in ("../a", "/etc/a", "a/../b", ".env", "-x", "a\\b", "C:/a", "a//b", ""):
+            bad = json.dumps({"files": [{"path": path, "language": "C", "purpose": "x"}]})
+            r = self.agent(bad, bad)
+            self.assertEqual((r["files"], r["finished"]), ({}, False), path)
+            self.assertTrue(r["stopped"])
+
+    def test_agent_stops_at_its_limit_and_keeps_its_work(self):
+        r = self.agent(self.PLAN, self.H, max_calls=2)
+        self.assertEqual((list(r["files"]), r["missing"], r["finished"]), (["lib.h"], ["src/main.c"], False))
+        self.assertIn("limit of 2", r["stopped"])
+
+    def test_agent_command_saves_only_into_a_new_folder(self):
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            with mock.patch.object(model, "ask", side_effect=[self.PLAN, self.H, self.C, self.FINE]):
+                self.assertEqual(main(["agent", "goal", "-o", f"{d}/new"]), 0)
+            self.assertTrue(Path(d, "new/src/main.c").is_file())
+            self.assertEqual(main(["agent", "goal", "-o", f"{d}/new"]), 1)
+
+    # ── the tools ──
+    def test_contract_files_match_the_code(self):
+        for name, tools in (("polyglotAGI.tool", tool.STEPS), ("polyglotAGI.agent.tool", tool.AGENT)):
+            self.assertEqual(json.loads(Path(name).read_text(encoding="utf-8")), tool.definitions("mcp", tools))
+
+    def test_wrong_calls_are_refused_before_any_work(self):
+        for name, args in (("nope", {}), ("write_code", {"task": "x"}), ("write_code", {"task": "x", "language": "C", "skill": "../x"}),
+                           ("check_code", {"code": 1, "language": "C"}), ("check_code", {"code": "x", "language": "C", "run": "yes"}),
+                           ("polyglot_agent", {"goal": "x", "max_files": 99}), ("polyglot_agent", {"goal": "x", "max_files": True}), ("check_code", [])):
+            with self.assertRaises(ValueError, msg=f"{name} {args}"):
+                tool.call(name, args)
+
+    def mcp(self, *messages):
+        out = io.StringIO()
+        mcp_server.serve([m if isinstance(m, str) else json.dumps(m) for m in messages], out)
+        return [json.loads(line) for line in out.getvalue().splitlines()]
+
+    def test_mcp_conversation(self):
+        hello, tools, good, bad, unknown, junk = self.mcp(
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "check_code", "arguments": {"code": "x=1", "language": "python"}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "check_code", "arguments": {}}},
+            {"jsonrpc": "2.0", "id": 5, "method": "nope"}, "{")
+        self.assertEqual(hello["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual(len(tools["result"]["tools"]), len(tool.TOOLS))
+        self.assertTrue(good["result"]["structuredContent"]["checked"])
+        self.assertTrue(bad["result"]["isError"])
+        self.assertEqual((unknown["error"]["code"], junk["error"]["code"]), (-32601, -32700))
+
+    def test_agent_as_a_tool_reports_progress(self):
+        with mock.patch.object(model, "ask", side_effect=[self.PLAN, self.H, self.C, self.FINE]):
+            *steps, last = self.mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": "polyglot_agent", "arguments": {"goal": "g"}, "_meta": {"progressToken": "t"}}})
+        self.assertEqual([s["params"]["progress"] for s in steps], [1, 2, 3, 4])
+        self.assertTrue(last["result"]["structuredContent"]["finished"])
+
+    @unittest.skipUnless(os.environ.get("MINDX_TREE"), "MINDX_TREE is not set")
+    def test_mindx_can_use_it(self):
+        import asyncio
+        sys.path.insert(0, os.environ["MINDX_TREE"])
+        from integrations.mindx_tool import PolyglotTool
+        t = PolyglotTool(home=str(Path.cwd()), memory_agent=None)
+        run = lambda **kw: asyncio.run(t.execute(**kw))
+        self.assertEqual(run(operation="check_code", code="x = 1", language="python")[0], True)
+        self.assertEqual(run(operation="check_code", code="x = (", language="python")[0], False)
+        ok, why = run(operation="rm")
+        self.assertFalse(ok)
+        self.assertIn("invalid choice", why)
 
 
 if __name__ == "__main__":

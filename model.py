@@ -3,13 +3,14 @@ import json
 import os
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 
 class ModelError(RuntimeError):
     """The message says what to do about it."""
 
 
-def load_env(path=".env"):
+def load_env(path=Path(__file__).parent / ".env"):
     """Read KEY=value lines. Variables that are already set win."""
     try:
         with open(path, encoding="utf-8") as f:
@@ -21,7 +22,7 @@ def load_env(path=".env"):
         pass
 
 
-def ask(prompt, system="", max_tokens=4000):
+def ask(prompt, system=""):
     base = os.environ.get("POLYGLOT_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
     name, key = os.environ.get("POLYGLOT_MODEL"), os.environ.get("POLYGLOT_API_KEY")
     if not name:
@@ -29,7 +30,7 @@ def ask(prompt, system="", max_tokens=4000):
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     request = urllib.request.Request(
         base + "/chat/completions",
-        json.dumps({"model": name, "messages": messages, "max_tokens": max_tokens}).encode(),
+        json.dumps({"model": name, "messages": messages, "max_tokens": int(os.environ.get("POLYGLOT_MAX_TOKENS", "8000"))}).encode(),
         {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})})
     try:
         with urllib.request.urlopen(request, timeout=600) as r:
@@ -42,7 +43,7 @@ def ask(prompt, system="", max_tokens=4000):
         raise ModelError("The model server sent an answer this program cannot read.") from e
     text = (choice.get("message") or {}).get("content") or ""
     if choice.get("finish_reason") == "length":
-        raise ModelError("The model ran out of room before it finished. Ask for something smaller or raise max_tokens.")
+        raise ModelError("The model ran out of room before it finished. Ask for something smaller or raise POLYGLOT_MAX_TOKENS.")
     if not text.strip():
         raise ModelError("The model sent an empty answer.")
     return text
